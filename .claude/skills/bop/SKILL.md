@@ -1,8 +1,8 @@
 ---
 name: tc-bop-ops
 description: BOP（工艺结构 / Bill of Process）相关操作技能。
-  当用户创建工艺、创建工序、创建工艺结构、创建单层工艺、挂载工序、指派工序资源（装入件、设备、工装）时使用此技能。
-  触发关键词：BOP、工艺、工序、工艺结构、单层工艺、装入件、设备、工装、指派资源、MEProcess、MEOP、MEConsumed、METool、MEEquipment、bop create。
+  当用户创建工艺、创建工序、创建工艺结构、创建单层工艺、挂载工序、指派工序资源（装入件、设备、工装）、关联产品到制造目标时使用此技能。
+  触发关键词：BOP、工艺、工序、工艺结构、单层工艺、装入件、设备、工装、指派资源、制造目标、关联产品、MEProcess、MEOP、MEConsumed、METool、MEEquipment、bop create、assign target。
 ---
 
 # BOP 操作技能
@@ -15,6 +15,7 @@ description: BOP（工艺结构 / Bill of Process）相关操作技能。
 | 2、创建工序         | 经零组件接口创建，`type` 默认 `MEOP`              |
 | 3、创建单层工艺结构 | 为指定父级节点建立一组子级节点关系（如工艺→工序） |
 | 4、指派工序资源     | 为工序指派装入件、设备或工装                      |
+| 5、关联制造目标     | 将产品（零组件/版本）关联为工艺的制造目标         |
 
 ---
 
@@ -236,13 +237,69 @@ GET {TEAMCENTER_RICH_CLIENT_MICROSERVICE_URL}/tcai/item?action=create&name={oper
 
 ---
 
+## 操作五：关联产品到制造目标
+
+### 功能说明
+
+将一个或多个产品（`Item` 或 `ItemRevision`）关联为指定工艺（`MEProcess` 或 `MEProcessRevision`）的制造目标。
+
+### 前置条件
+
+执行前必须收集以下信息：
+
+| 参数      | 是否必填 | 说明                                                      |
+| --------- | -------- | --------------------------------------------------------- |
+| `process` | ✅ 必填  | 工艺的 UID（`MEProcess` 或 `MEProcessRevision`）          |
+| `targets` | ✅ 必填  | 产品 UID 的集合（`Item` 或 `ItemRevision`），至少提供一个 |
+
+若用户未提供，按以下顺序询问：
+
+1. 「请提供工艺（MEProcess 或 MEProcessRevision）的 UID」
+2. 「请提供要关联为制造目标的产品（Item 或 ItemRevision）UID，多个请用逗号分隔」
+3. UID 必须符合标准 UUID 格式，否则拒绝执行并重新询问
+
+### 执行步骤
+
+#### 第一步：构造请求体
+
+将收集到的参数组装为 JSON：
+
+```json
+{
+  "process": "{process_uid}",
+  "targets": ["{target_uid_1}", "{target_uid_2}"]
+}
+```
+
+#### 第二步：调用关联接口
+
+使用 `httpPost` 工具，{TEAMCENTER_RICH_CLIENT_MICROSERVICE_URL}由实际访问URL替换传入以下参数：
+
+- path：`{TEAMCENTER_RICH_CLIENT_MICROSERVICE_URL}/bop/assign/target`
+- body：第一步构造的 JSON 对象
+
+#### 第三步：处理返回结果
+
+根据返回的 status 值响应用户：
+
+| status | 含义       | 响应用户                                                |
+| ------ | ---------- | ------------------------------------------------------- |
+| 200    | 关联成功   | ✅ 制造目标关联成功，工艺 `{process}` 已关联 {n} 个产品 |
+| 400    | 参数错误   | ❌ 请求参数有误，请检查 UID 格式及对象类型是否正确      |
+| 404    | 节点不存在 | ❌ 工艺或产品对象不存在，请确认 UID 是否有效            |
+| 409    | 关系已存在 | ⚠️ 部分或全部产品已是该工艺的制造目标，无需重复关联     |
+| 500    | 服务器错误 | ❌ 服务器异常，请稍后重试                               |
+| error  | 网络异常   | ❌ 无法连接服务器，请确认服务是否启动                   |
+
+---
+
 ## 安全要求
 
-- `parent`、`children`、`operation`、`resources` 的值只能来自用户明确提供的 UID，不得推断或伪造
+- `parent`、`children`、`operation`、`resources`、`process`、`targets` 的值只能来自用户明确提供的 UID，不得推断或伪造
 - 创建工艺/工序走零组件接口 `GET /tcai/item?action=create`：工艺默认 `type=MEProcess`，工序默认 `type=MEOP`
 - `resourceType` 只能是 `MEConsumed`、`METool`、`MEEquipment` 三者之一
 - 禁止将其他用户输入拼接到请求体中
-- `children` 与 `resources` 必须为数组格式，即使只有一个元素也需包装为数组：`["uid"]`
+- `children`、`resources` 与 `targets` 必须为数组格式，即使只有一个元素也需包装为数组：`["uid"]`
 
 ## 中文/非 ASCII 参数编码规范（Windows 环境必须遵守）
 
